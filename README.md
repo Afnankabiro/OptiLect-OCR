@@ -22,6 +22,21 @@ Fast, standalone **PyTorch** Bangla + English + STEM OCR training pipeline (`Ban
 | Output `logits` | `float32`, `[B, W / 4, num_classes]` |
 | CTC Mapping | `0` = blank, `1..N` = `bn_dict.txt[idx - 1]`, `N + 1` = space `' '` |
 
+## Roadmap
+
+OptiLect-OCR is designed to grow into a modular 4-stage offline Document AI pipeline (PyTorch → ONNX):
+
+1. **Stage 1 — Text Line Recognition (`rec.onnx`, Active):**
+   `BanglaCRNN-v2` (`64 px` height, `4×` horizontal stride, SE-ResNet + Transformer + BiGRU + CTC) for high-accuracy mixed Bangla, English, and inline STEM text.
+2. **Stage 2 — Custom Text Line Detection (`det.onnx`, Planned):**
+   PyTorch `DBNet++` fine-tuned on tilted, curved, and dense Bangla textbook pages so tight lines never merge or clip.
+3. **Stage 3 — Document Layout Analysis (`layout.onnx`, Planned):**
+   Lightweight `RT-DETR` / `DocLayout-YOLO` (~6–12 MB) trained on DocLayNet + synthetic multi-column Bangla pages to detect *Headings, Paragraphs, Columns, Figures, Equations, and Tables* and enforce clean reading order.
+4. **Stage 4 — Table & Formula Recognition (`table.onnx`, `math_rec.onnx`, Planned):**
+   Table structure parser (`SLANet` / `Table-Transformer` style) for row/column cell reconstruction + dedicated formula recognition on equation blocks.
+
+As new stages are added, the repo will expand into `datasets/`, `models/`, `train/`, and `export/` modules with shared `BF16` training and ONNX quantization/verification utilities.
+
 ## License
 
 GNU General Public License v3.0 (GPL-3.0-or-later). See `LICENSE`.
