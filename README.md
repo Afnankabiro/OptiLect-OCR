@@ -14,6 +14,14 @@ Fast, standalone **PyTorch** Bangla + English + STEM OCR training pipeline (`Ban
    - Trains **`BanglaCRNN-v2`** (5-stage SE-ResNet with `4×` horizontal stride + 2-layer Transformer Encoder + 2-layer BiGRU + CTC) with `BF16` AMP and `torch.compile`.
    - Exports dynamic-width `rec.onnx` (`opset 17`) and verifies it with `onnxruntime`.
 
+3. **`generate_det_dataset.ipynb`** *(Stage 2 — run locally, no GPU needed)*
+   - Renders `8,000` train + `400` val full-page (`768×768`) single/two-column Bangla + English + STEM textbook pages with shrunk text-kernel masks (`~0.44×` line height).
+   - Simulates curved book spines, perspective tilt, dark spine margins, and student pen underlines/circles (drawn on the page image only so `det.onnx` learns not to merge lines).
+
+4. **`train_det_pytorch.ipynb`** *(Stage 2 — run on GPU)*
+   - Trains **`DBNetMobileV3`** (`MobileNetV3-Large` + FPN + DBHead) with `OHEM BCE + Dice` loss and `BF16` AMP.
+   - Exports dynamic-resolution `det.onnx` (`[1, 3, H, W] -> [1, 1, H, W]`), drop-in compatible with `OnnxOcrEngine.kt`.
+
 ## ONNX Tensor Contract
 
 | Property | Value |
@@ -28,8 +36,8 @@ OptiLect-OCR is designed to grow into a modular 4-stage offline Document AI pipe
 
 1. **Stage 1 — Text Line Recognition (`rec.onnx`, Active):**
    `BanglaCRNN-v2` (`64 px` height, `4×` horizontal stride, SE-ResNet + Transformer + BiGRU + CTC) for high-accuracy mixed Bangla, English, and inline STEM text.
-2. **Stage 2 — Custom Text Line Detection (`det.onnx`, Planned):**
-   PyTorch `DBNet++` fine-tuned on tilted, curved, and dense Bangla textbook pages so tight lines never merge or clip.
+2. **Stage 2 — Custom Text Line Detection (`det.onnx`, Active):**
+   PyTorch `DBNetMobileV3` fine-tuned on tilted, curved, pen-annotated, and dense Bangla textbook pages so tight lines never merge or clip.
 3. **Stage 3 — Document Layout Analysis (`layout.onnx`, Planned):**
    Lightweight `RT-DETR` / `DocLayout-YOLO` (~6–12 MB) trained on DocLayNet + synthetic multi-column Bangla pages to detect *Headings, Paragraphs, Columns, Figures, Equations, and Tables* and enforce clean reading order.
 4. **Stage 4 — Table & Formula Recognition (`table.onnx`, `math_rec.onnx`, Planned):**
