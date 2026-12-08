@@ -1,0 +1,11 @@
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+paddle_export_work/
+exported_packs/
+work_svtr/
+dataset/
+*.zip
+*.onnx
+*.pt
