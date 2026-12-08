@@ -22,6 +22,25 @@ Fast, standalone **PyTorch** Bangla + English + STEM OCR training pipeline (`Ban
    - Trains **`DBNetMobileV3`** (`MobileNetV3-Large` + FPN + DBHead) with `OHEM BCE + Dice` loss and `BF16` AMP.
    - Exports dynamic-resolution `det.onnx` (`[1, 3, H, W] -> [1, 1, H, W]`), drop-in compatible with `OnnxOcrEngine.kt`.
 
+5. **`train_bangla_svtr.ipynb`** *(Stage 1 Upgrade — run on GPU)*
+   - Trains **`BanglaSVTR`** (`models/bangla_svtr.py`: `RepDWConv` + `MetaFormerBlock` + `EncoderWithLightSVTR` + auxiliary NRTR head at `IMG_H=48`) with segmented evaluation (`train/eval_metrics.py`) and fused ONNX + `manifest.json` export (`export/export_bangla_onnx.py`).
+
+6. **`train_det_replk.ipynb`** *(Stage 2 Upgrade — run on GPU)*
+   - Trains **`DBNetRepLK`** (`models/replk_dbnet.py`: `MobileNetV3-Large` + `RepLKFPN` `7×7` reparameterizable blocks + `P2/P3/P4` deep supervision) with `DeepSupervisionDetLoss` (`train/det_losses.py`) and fused `det.onnx` export (`export/export_det_onnx.py`).
+
+7. **`train_layout_paddlex.ipynb`** *(Stage 3 — run on CPU/GPU)*
+   - Exports or fine-tunes PaddleOCR's `PP-DocLayout-S` / `PP-DocLayout-M` via `paddlex --paddle2onnx` to `layout.onnx` with `manifest.json` packaging.
+
+8. **`export_paddle_onnx.ipynb`** *(PaddleOCR Pack Exporter — CPU-only)*
+   - Exports `PP-LCNet_x1_0_doc_ori`, `PP-LCNet_x0_25_textline_ori`, `PP-OCRv5_mobile_det`, and regional `PP-OCRv5` packs to ONNX + `dict.txt` + `manifest.json` (`export/pack_manifest.py`).
+
+## Modules & Tests
+
+- `models/` — `bangla_svtr.py` (`BanglaSVTR`, `RepDWConv`, `EncoderWithLightSVTR`, `AuxiliaryNRTRHead`), `replk_dbnet.py` (`DBNetRepLK`, `RepLKConv`, `RepLKBlock`).
+- `train/` — `eval_metrics.py` (`evaluate_segmented`, `norm_edit_dis`), `det_losses.py` (`OhemBceDiceLoss`, `DeepSupervisionDetLoss`).
+- `export/` — `pack_manifest.py` (`OcrPackManifest`, `write_manifest`, `extract_dict_from_inference_yml`), `export_bangla_onnx.py`, `export_det_onnx.py`.
+- `tests/` — `python3 -m unittest discover -s tests -v`.
+
 ## ONNX Tensor Contract
 
 | Property | Value |
@@ -34,26 +53,27 @@ Fast, standalone **PyTorch** Bangla + English + STEM OCR training pipeline (`Ban
 
 All training, dataset-generation, and ONNX-export upgrades planned inside **`OptiLect-OCR`** (incorporating **PP-OCRv6 / PP-StructureV3** techniques and `paddlex --paddle2onnx` exports):
 
-1. **Stage 1 — Recognition Upgrades (`train_bangla_pytorch.ipynb`, `generate_bangla_dataset.ipynb` → `rec.onnx`):**
-   - **Backbone & Neck (`BanglaCRNN-v2` → `BanglaSVTR`):** Replace SE-ResNet + BiGRU with `PPLCNetV4`-style MetaFormer blocks (`RepDWConv` fused on export + `ChannelMixer`) and an `EncoderWithLightSVTR` neck (`1×7` depthwise local mixing + lightweight Transformer layers) for faster ONNX CPU inference and stronger long-range context on Bangla conjuncts (*যুক্তাক্ষর*).
-   - **Dual-Head Supervision (`CTC + NRTR`):** Add an auxiliary NRTR attention decoder head during training (`CTCLoss + NRTRLoss`) and strip it during `rec.onnx` export (better accuracy at zero Android runtime cost).
-   - **Knowledge Distillation & INT8 Quantization:** Distill a larger teacher (`BanglaSVTR-L`) into the mobile `rec.onnx` and add an `onnxruntime` INT8 quantized export (`rec_int8.onnx`).
-   - **Data & Eval Improvements:** Blend real photographed Bangla line crops + hard-sample mining (`ক্ষ`, `জ্ঞ`, `হ্ম`, numerals, STEM symbols) into the 150k synthetic dataset, and split `evaluate()` metrics across clean Bangla, mixed `ben+eng`, curved/shadowed, and STEM slices.
+1. **Stage 1 — Recognition Upgrades (`train_bangla_svtr.ipynb`, `models/bangla_svtr.py` → `rec.onnx`):**
+   - [x] **Backbone & Neck (`BanglaCRNN-v2` → `BanglaSVTR`):** Implemented `PPLCNetV4`-style `MetaFormerBlock` (`RepDWConv` fused on export) and `EncoderWithLightSVTR` (`1×7` depthwise local mixing + ONNX-safe Transformer layers) at `IMG_H=48`.
+   - [x] **Dual-Head Supervision (`CTC + NRTR`):** Added training-only `AuxiliaryNRTRHead` (`CTCLoss + 0.5 * NRTRLoss`), stripped automatically on `rec.onnx` export.
+   - [x] **Segmented Eval & INT8 Export:** Implemented `evaluate_segmented()` (`clean_bangla`, `mixed_ben_eng`, `stem_numeric`, `other`) and `quantize_dynamic` INT8 export in `export/export_bangla_onnx.py`.
+   - [ ] **Knowledge Distillation & Hard-Sample Data:** Add teacher-student distillation (`BanglaSVTR-L` → mobile) and blend real photographed Bangla crops + hard-sample mining into `generate_bangla_dataset.ipynb`, then run GPU training for `ben_eng_v3`.
 
-2. **Stage 2 — Detection Upgrades (`train_det_pytorch.ipynb`, `generate_det_dataset.ipynb` → `det.onnx`):**
-   - **`RepLKFPN` + Deep Supervision (`PP-OCRv6` style):** Upgrade `DBNetMobileV3`’s FPN to dilated `7×7` reparameterizable depthwise convolutions (`RepLKFPN`) with auxiliary `P2/P3/P4` heads (stripped on export) and `Dice + Focal/OHEM BCE` loss—or add a fine-tuning path from `PP-OCRv5_mobile_det` / `PP-OCRv6_tiny_det`.
-   - **Richer Synthetic Pages:** Add multi-column tables, inline/block equations, headers/footers, and sidebars to `generate_det_dataset.ipynb` so `det.onnx` stops merging columns or table cells.
+2. **Stage 2 — Detection Upgrades (`train_det_replk.ipynb`, `models/replk_dbnet.py` → `det.onnx`):**
+   - [x] **`RepLKFPN` + Deep Supervision (`PP-OCRv6` style):** Implemented `DBNetRepLK` (`7×7` reparameterizable `RepLKConv` FPN + `P2/P3/P4` auxiliary heads stripped on export) and `DeepSupervisionDetLoss`.
+   - [ ] **Richer Synthetic Pages & GPU Training:** Add multi-column tables, inline/block equations, headers/footers, and sidebars to `generate_det_dataset.ipynb`, then run `train_det_replk.ipynb` on GPU.
 
-3. **Stage 3 — Layout Analysis (`layout.onnx`):**
-   - **Fine-Tune `PP-DocLayout-S` / `M` via PaddleOCR:** Fine-tune PaddleOCR’s lightweight `PicoDet`-based `PP-DocLayout-S` (`4.8 MB`) / `PP-DocLayout-M` (`22.6 MB`) on DocLayNet + synthetic Bangla textbook/newspaper pages (with Bangla headings, paragraphs, headers/footers, page numbers, tables, equations, sidebars) and export to `layout.onnx` via `paddlex --paddle2onnx`.
+3. **Stage 3 — Layout Analysis (`train_layout_paddlex.ipynb` → `layout.onnx`):**
+   - [x] **PaddleX `PP-DocLayout-S` / `M` Exporter & Fine-Tuning Notebook:** Added `train_layout_paddlex.ipynb` and `manifest.json` `layout` support.
+   - [ ] **Bangla Layout Dataset & Fine-Tuning Run:** Curate DocLayNet + synthetic Bangla textbook/newspaper pages and run `train_layout_paddlex.ipynb`.
 
 4. **Stage 4 — Tables & STEM Formulas (`table_cls.onnx`, `table_structure.onnx`, `math_rec*.onnx`):**
-   - **Tables:** Fine-tune and export PaddleOCR’s `PP-LCNet_x1_0_table_cls` (`6.6 MB`) + `SLANet_plus` (`6.9 MB`) to ONNX (both are `onnxruntime`-compatible) on Bangla/English tables.
-   - **Equations / Formulas:** Because PaddleOCR’s `PP-FormulaNet` / `LaTeX_OCR_rec` do not support `onnxruntime` out of the box, either train a compact PyTorch formula recognizer (`<40 MB` INT8) or build a split encoder + KV-cached-decoder ONNX export pipeline for `LaTeX_OCR_rec` (`99 MB`) / `PP-FormulaNet-S`.
+   - [ ] **Tables:** Fine-tune and export PaddleOCR’s `PP-LCNet_x1_0_table_cls` (`6.6 MB`) + `SLANet_plus` (`6.9 MB`) to ONNX (both are `onnxruntime`-compatible) on Bangla/English tables.
+   - [ ] **Equations / Formulas:** Because PaddleOCR’s `PP-FormulaNet` / `LaTeX_OCR_rec` do not support `onnxruntime` out of the box, either train a compact PyTorch formula recognizer (`<40 MB` INT8) or build a split encoder + KV-cached-decoder ONNX export pipeline for `LaTeX_OCR_rec` (`99 MB`) / `PP-FormulaNet-S`.
 
-5. **PaddleOCR ONNX Pack Exporter & Repo Refactor (`export_paddle_onnx.ipynb` → `datasets/`, `models/`, `train/`, `export/`):**
-   - Add a `paddlex --paddle2onnx` conversion, parity-check, INT8 quantization, and `manifest.json` packager for directly-importable PaddleOCR models (`PP-LCNet_x1_0_doc_ori`, `PP-LCNet_x0_25_textline_ori`, `UVDoc`, `PP-OCRv6_tiny/small`, and `PP-OCRv5` regional packs: Devanagari, Arabic, Tamil, Telugu, etc.).
-   - Refactor shared dataset loaders, `RepDWConv`/`LightSVTR` blocks, and ONNX export/verification utilities out of the 4 notebooks into reusable Python modules (`datasets/`, `models/`, `train/`, `export/`).
+5. **PaddleOCR ONNX Pack Exporter & Repo Refactor (`export_paddle_onnx.ipynb` → `models/`, `train/`, `export/`):**
+   - [x] **Exporter & Packager:** Added `export_paddle_onnx.ipynb` and `export/pack_manifest.py` for `PP-LCNet_x1_0_doc_ori`, `PP-LCNet_x0_25_textline_ori`, `PP-OCRv5_mobile_det`, and regional `PP-OCRv5` packs.
+   - [x] **Modular Refactor:** Extracted `models/`, `train/`, `export/`, and `tests/` out of the notebooks.
 
 ## License
 

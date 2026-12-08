@@ -36,6 +36,7 @@ class OcrPackManifest:
     dict_file: str | None = None
     docOri: str | None = None
     textlineOri: str | None = None
+    layout: str | None = None
     recConfig: RecPreprocessConfig = field(default_factory=RecPreprocessConfig)
     detConfig: DetPreprocessConfig = field(default_factory=DetPreprocessConfig)
 
@@ -51,6 +52,8 @@ class OcrPackManifest:
             files["docOri"] = self.docOri
         if self.textlineOri:
             files["textlineOri"] = self.textlineOri
+        if self.layout:
+            files["layout"] = self.layout
 
         return {
             "id": self.id,
