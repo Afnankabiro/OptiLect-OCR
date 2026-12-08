@@ -32,18 +32,28 @@ Fast, standalone **PyTorch** Bangla + English + STEM OCR training pipeline (`Ban
 
 ## Roadmap
 
-OptiLect-OCR is designed to grow into a modular 4-stage offline Document AI pipeline (PyTorch → ONNX):
+All training, dataset-generation, and ONNX-export upgrades planned inside **`OptiLect-OCR`** (incorporating **PP-OCRv6 / PP-StructureV3** techniques and `paddlex --paddle2onnx` exports):
 
-1. **Stage 1 — Text Line Recognition (`rec.onnx`, Active):**
-   `BanglaCRNN-v2` (`64 px` height, `4×` horizontal stride, SE-ResNet + Transformer + BiGRU + CTC) for high-accuracy mixed Bangla, English, and inline STEM text.
-2. **Stage 2 — Custom Text Line Detection (`det.onnx`, Active):**
-   PyTorch `DBNetMobileV3` fine-tuned on tilted, curved, pen-annotated, and dense Bangla textbook pages so tight lines never merge or clip.
-3. **Stage 3 — Document Layout Analysis (`layout.onnx`, Planned):**
-   Lightweight `RT-DETR` / `DocLayout-YOLO` (~6–12 MB) trained on DocLayNet + synthetic multi-column Bangla pages to detect *Headings, Paragraphs, Columns, Figures, Equations, and Tables* and enforce clean reading order.
-4. **Stage 4 — Table & Formula Recognition (`table.onnx`, `math_rec.onnx`, Planned):**
-   Table structure parser (`SLANet` / `Table-Transformer` style) for row/column cell reconstruction + dedicated formula recognition on equation blocks.
+1. **Stage 1 — Recognition Upgrades (`train_bangla_pytorch.ipynb`, `generate_bangla_dataset.ipynb` → `rec.onnx`):**
+   - **Backbone & Neck (`BanglaCRNN-v2` → `BanglaSVTR`):** Replace SE-ResNet + BiGRU with `PPLCNetV4`-style MetaFormer blocks (`RepDWConv` fused on export + `ChannelMixer`) and an `EncoderWithLightSVTR` neck (`1×7` depthwise local mixing + lightweight Transformer layers) for faster ONNX CPU inference and stronger long-range context on Bangla conjuncts (*যুক্তাক্ষর*).
+   - **Dual-Head Supervision (`CTC + NRTR`):** Add an auxiliary NRTR attention decoder head during training (`CTCLoss + NRTRLoss`) and strip it during `rec.onnx` export (better accuracy at zero Android runtime cost).
+   - **Knowledge Distillation & INT8 Quantization:** Distill a larger teacher (`BanglaSVTR-L`) into the mobile `rec.onnx` and add an `onnxruntime` INT8 quantized export (`rec_int8.onnx`).
+   - **Data & Eval Improvements:** Blend real photographed Bangla line crops + hard-sample mining (`ক্ষ`, `জ্ঞ`, `হ্ম`, numerals, STEM symbols) into the 150k synthetic dataset, and split `evaluate()` metrics across clean Bangla, mixed `ben+eng`, curved/shadowed, and STEM slices.
 
-As new stages are added, the repo will expand into `datasets/`, `models/`, `train/`, and `export/` modules with shared `BF16` training and ONNX quantization/verification utilities.
+2. **Stage 2 — Detection Upgrades (`train_det_pytorch.ipynb`, `generate_det_dataset.ipynb` → `det.onnx`):**
+   - **`RepLKFPN` + Deep Supervision (`PP-OCRv6` style):** Upgrade `DBNetMobileV3`’s FPN to dilated `7×7` reparameterizable depthwise convolutions (`RepLKFPN`) with auxiliary `P2/P3/P4` heads (stripped on export) and `Dice + Focal/OHEM BCE` loss—or add a fine-tuning path from `PP-OCRv5_mobile_det` / `PP-OCRv6_tiny_det`.
+   - **Richer Synthetic Pages:** Add multi-column tables, inline/block equations, headers/footers, and sidebars to `generate_det_dataset.ipynb` so `det.onnx` stops merging columns or table cells.
+
+3. **Stage 3 — Layout Analysis (`layout.onnx`):**
+   - **Fine-Tune `PP-DocLayout-S` / `M` via PaddleOCR:** Fine-tune PaddleOCR’s lightweight `PicoDet`-based `PP-DocLayout-S` (`4.8 MB`) / `PP-DocLayout-M` (`22.6 MB`) on DocLayNet + synthetic Bangla textbook/newspaper pages (with Bangla headings, paragraphs, headers/footers, page numbers, tables, equations, sidebars) and export to `layout.onnx` via `paddlex --paddle2onnx`.
+
+4. **Stage 4 — Tables & STEM Formulas (`table_cls.onnx`, `table_structure.onnx`, `math_rec*.onnx`):**
+   - **Tables:** Fine-tune and export PaddleOCR’s `PP-LCNet_x1_0_table_cls` (`6.6 MB`) + `SLANet_plus` (`6.9 MB`) to ONNX (both are `onnxruntime`-compatible) on Bangla/English tables.
+   - **Equations / Formulas:** Because PaddleOCR’s `PP-FormulaNet` / `LaTeX_OCR_rec` do not support `onnxruntime` out of the box, either train a compact PyTorch formula recognizer (`<40 MB` INT8) or build a split encoder + KV-cached-decoder ONNX export pipeline for `LaTeX_OCR_rec` (`99 MB`) / `PP-FormulaNet-S`.
+
+5. **PaddleOCR ONNX Pack Exporter & Repo Refactor (`export_paddle_onnx.ipynb` → `datasets/`, `models/`, `train/`, `export/`):**
+   - Add a `paddlex --paddle2onnx` conversion, parity-check, INT8 quantization, and `manifest.json` packager for directly-importable PaddleOCR models (`PP-LCNet_x1_0_doc_ori`, `PP-LCNet_x0_25_textline_ori`, `UVDoc`, `PP-OCRv6_tiny/small`, and `PP-OCRv5` regional packs: Devanagari, Arabic, Tamil, Telugu, etc.).
+   - Refactor shared dataset loaders, `RepDWConv`/`LightSVTR` blocks, and ONNX export/verification utilities out of the 4 notebooks into reusable Python modules (`datasets/`, `models/`, `train/`, `export/`).
 
 ## License
 
